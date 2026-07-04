@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CNC 刀具路徑互動模擬器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#14171b;
+    --panel:#1c2025;
+    --panel-alt:#242930;
+    --panel-line:#333a43;
+    --accent-orange:#ff6a39;
+    --accent-orange-dim:#7a3a25;
+    --accent-teal:#3ddad7;
+    --led-amber:#ffb000;
+    --text-main:#e9e7e1;
+    --text-dim:#868c96;
+    --danger:#ff4545;
+    --success:#5cd67d;
+    --axis-x:#ff5a5a;
+    --axis-y:#5aff8a;
+    --axis-z:#5a9dff;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text-main);font-family:'Noto Sans TC',sans-serif;height:100%;overflow:hidden;}
+  #app{display:flex;flex-direction:column;height:100vh;width:100vw;}
+
+  /* ===== HEADER ===== */
+  header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:10px 20px;background:linear-gradient(180deg,#1a1e23,#15181c);
+    border-bottom:3px solid var(--accent-orange);
+    flex-shrink:0;
+  }
+  .title-block{display:flex;align-items:baseline;gap:12px;}
+  .title-block h1{
+    font-family:'Oswald',sans-serif;font-weight:700;font-size:20px;
+    letter-spacing:1px;margin:0;color:var(--text-main);text-transform:uppercase;
+  }
+  .title-block span.sub{font-size:12px;color:var(--text-dim);letter-spacing:0.5px;}
+  .mode-toggle{display:flex;background:var(--panel-alt);border-radius:6px;padding:3px;border:1px solid var(--panel-line);}
+  .mode-toggle button{
+    font-family:'Oswald',sans-serif;font-size:12px;letter-spacing:1px;font-weight:600;
+    padding:7px 16px;border:none;background:transparent;color:var(--text-dim);
+    cursor:pointer;border-radius:4px;transition:all .15s;text-transform:uppercase;
+  }
+  .mode-toggle button.active{background:var(--accent-orange);color:#1a1200;}
+
+  /* ===== BODY LAYOUT ===== */
+  #body{display:flex;flex:1;min-height:0;}
+  #sidebar{
+    width:320px;flex-shrink:0;background:var(--panel);
+    border-right:1px solid var(--panel-line);overflow-y:auto;padding:14px;
+  }
+  #sidebar::-webkit-scrollbar{width:8px;}
+  #sidebar::-webkit-scrollbar-thumb{background:var(--panel-line);border-radius:4px;}
+
+  .section{margin-bottom:18px;background:var(--panel-alt);border:1px solid var(--panel-line);border-radius:8px;padding:12px;}
+  .section h2{
+    font-family:'Oswald',sans-serif;font-size:12px;letter-spacing:1.5px;font-weight:600;
+    color:var(--accent-teal);text-transform:uppercase;margin:0 0 10px 0;
+    display:flex;align-items:center;gap:6px;
+  }
+  .section h2::before{content:'';width:8px;height:8px;background:var(--accent-teal);display:inline-block;border-radius:1px;}
+  .section p.hint{font-size:11px;color:var(--text-dim);line-height:1.5;margin:6px 0 0 0;}
+
+  .axis-row{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .axis-row:last-child{margin-bottom:0;}
+  .axis-label{
+    width:22px;height:22px;flex-shrink:0;border-radius:5px;display:flex;align-items:center;justify-content:center;
+    font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:12px;color:#0c0d0f;
+  }
+  .axis-label.x{background:var(--axis-x);}
+  .axis-label.y{background:var(--axis-y);}
+  .axis-label.z{background:var(--axis-z);}
+  .axis-label.a{background:#c98fff;}
+  .axis-label.c{background:#ffd45a;}
+  .axis-row input[type=range]{
+    flex:1;-webkit-appearance:none;height:4px;background:var(--panel-line);border-radius:2px;outline:none;
+  }
+  .axis-row input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+    background:var(--text-main);border:2px solid var(--accent-orange);cursor:pointer;
+  }
+  .axis-val{
+    font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-dim);
+    width:56px;text-align:right;flex-shrink:0;
+  }
+  #axesFive{display:none;}
+  body.mode-5axis #axesFive{display:block;}
+
+  .spindle-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;}
+  .switch{position:relative;width:42px;height:22px;flex-shrink:0;}
+  .switch input{opacity:0;width:0;height:0;}
+  .slider-switch{
+    position:absolute;cursor:pointer;inset:0;background:var(--panel-line);
+    border-radius:22px;transition:.2s;
+  }
+  .slider-switch::before{
+    content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;
+    background:var(--text-dim);border-radius:50%;transition:.2s;
+  }
+  .switch input:checked + .slider-switch{background:var(--accent-orange-dim);}
+  .switch input:checked + .slider-switch::before{transform:translateX(20px);background:var(--accent-orange);}
+  .spindle-dot{
+    width:14px;height:14px;border-radius:50%;background:var(--panel-line);
+    border:2px solid var(--panel-line);flex-shrink:0;
+  }
+  .spindle-dot.on{border-color:var(--success);animation:spin-glow 0.5s linear infinite;}
+  @keyframes spin-glow{
+    0%{box-shadow:0 0 4px var(--success);}
+    50%{box-shadow:0 0 12px var(--success);}
+    100%{box-shadow:0 0 4px var(--success);}
+  }
+
+  textarea#gcode{
+    width:100%;height:150px;background:#0e1013;color:var(--accent-teal);
+    font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.5;
+    border:1px solid var(--panel-line);border-radius:6px;padding:8px;resize:vertical;
+  }
+  .preset-row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;}
+  .btn{
+    font-family:'Noto Sans TC',sans-serif;font-size:11.5px;font-weight:500;
+    padding:6px 10px;border-radius:5px;border:1px solid var(--panel-line);
+    background:var(--panel);color:var(--text-main);cursor:pointer;transition:.15s;
+  }
+  .btn:hover{border-color:var(--accent-teal);color:var(--accent-teal);}
+  .btn-run{
+    background:var(--accent-orange);color:#1a1200;border:none;font-weight:700;
+    flex:1;padding:9px;font-size:13px;
+  }
+  .btn-run:hover{background:#ff7f57;color:#1a1200;}
+  .btn-run:disabled{background:var(--panel-line);color:var(--text-dim);cursor:not-allowed;}
+  .btn-stop{background:var(--danger);color:#2a0505;border:none;font-weight:700;}
+  .btn-stop:hover{background:#ff6a6a;}
+  .action-row{display:flex;gap:6px;margin-top:8px;}
+  .speed-row{display:flex;gap:6px;margin-top:8px;}
+  .speed-row button{flex:1;}
+  .speed-row button.active{background:var(--accent-teal);color:#062120;border-color:var(--accent-teal);}
+
+  /* ===== VIEWPORT ===== */
+  #viewport-wrap{flex:1;position:relative;background:radial-gradient(ellipse at 50% 30%, #1c2126 0%, #0c0e11 100%);}
+  #canvas-container{position:absolute;inset:0;}
+  canvas{display:block;width:100%;height:100%;}
+  .vp-hint{
+    position:absolute;top:14px;left:14px;font-size:11px;color:var(--text-dim);
+    background:rgba(20,23,27,0.7);padding:6px 10px;border-radius:6px;
+    border:1px solid var(--panel-line);font-family:'IBM Plex Mono',monospace;
+  }
+  .vp-legend{
+    position:absolute;top:14px;right:14px;display:flex;gap:12px;
+    background:rgba(20,23,27,0.7);padding:6px 12px;border-radius:6px;
+    border:1px solid var(--panel-line);font-size:11px;font-family:'IBM Plex Mono',monospace;
+  }
+  .vp-legend span{display:flex;align-items:center;gap:5px;}
+  .vp-legend i{width:9px;height:9px;border-radius:2px;display:inline-block;}
+
+  /* ===== STATUS BAR / DRO ===== */
+  #statusbar{
+    flex-shrink:0;background:#0e1013;border-top:2px solid var(--panel-line);
+    display:flex;align-items:stretch;padding:10px 18px;gap:22px;
+  }
+  .dro-group{display:flex;gap:16px;align-items:center;}
+  .dro-cell{display:flex;flex-direction:column;align-items:flex-start;min-width:78px;}
+  .dro-cell .lbl{font-family:'Oswald',sans-serif;font-size:10px;color:var(--text-dim);letter-spacing:1px;}
+  .dro-cell .val{
+    font-family:'IBM Plex Mono',monospace;font-size:22px;font-weight:600;
+    color:var(--led-amber);text-shadow:0 0 8px rgba(255,176,0,0.55);
+    letter-spacing:1px;
+  }
+  #dro-a-cell,#dro-c-cell{display:none;}
+  body.mode-5axis #dro-a-cell,body.mode-5axis #dro-c-cell{display:flex;}
+  .status-divider{width:1px;background:var(--panel-line);align-self:stretch;}
+  .status-info{display:flex;flex-direction:column;justify-content:center;gap:3px;flex:1;min-width:0;}
+  .status-info .line1{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--accent-teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .status-info .line2{font-size:11px;color:var(--text-dim);display:flex;gap:16px;}
+  .badge{
+    font-family:'Oswald',sans-serif;font-size:11px;font-weight:600;letter-spacing:1px;
+    padding:4px 10px;border-radius:4px;align-self:center;text-transform:uppercase;
+  }
+  .badge.mode3{background:var(--accent-orange-dim);color:var(--accent-orange);}
+  .badge.mode5{background:#3a2b5c;color:#c98fff;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="title-block">
+      <h1>CNC 刀具路徑互動模擬器</h1>
+      <span class="sub">三軸 / 五軸加工練習平台</span>
+    </div>
+    <div class="mode-toggle">
+      <button id="btn3axis" class="active">三軸模式</button>
+      <button id="btn5axis">五軸模式</button>
+    </div>
+  </header>
+
+  <div id="body">
+    <div id="sidebar">
+
+      <div class="section">
+        <h2>手動點動 JOG</h2>
+        <div class="axis-row">
+          <div class="axis-label x">X</div>
+          <input type="range" id="sldX" min="-60" max="60" value="0" step="1">
+          <div class="axis-val" id="valX">0.0 mm</div>
+        </div>
+        <div class="axis-row">
+          <div class="axis-label y">Y</div>
+          <input type="range" id="sldY" min="-60" max="60" value="0" step="1">
+          <div class="axis-val" id="valY">0.0 mm</div>
+        </div>
+        <div class="axis-row">
+          <div class="axis-label z">Z</div>
+          <input type="range" id="sldZ" min="0" max="80" value="40" step="1">
+          <div class="axis-val" id="valZ">40.0 mm</div>
+        </div>
+        <div id="axesFive">
+          <div class="axis-row">
+            <div class="axis-label a">A</div>
+            <input type="range" id="sldA" min="-30" max="120" value="0" step="1">
+            <div class="axis-val" id="valA">0.0 °</div>
+          </div>
+          <div class="axis-row">
+            <div class="axis-label c">C</div>
+            <input type="range" id="sldC" min="-180" max="180" value="0" step="1">
+            <div class="axis-val" id="valC">0.0 °</div>
+          </div>
+        </div>
+        <p class="hint">A軸：刀具傾斜角度（主軸擺頭）。C軸：工作台旋轉角度。三軸模式下 A、C 固定為 0°。</p>
+      </div>
+
+      <div class="section">
+        <h2>主軸 Spindle</h2>
+        <div class="spindle-row">
+          <label class="switch">
+            <input type="checkbox" id="spindleToggle">
+            <span class="slider-switch"></span>
+          </label>
+          <span class="spindle-dot" id="spindleDot"></span>
+          <span style="font-size:12px;color:var(--text-dim);">主軸啟動</span>
+        </div>
+        <div class="axis-row" style="margin-top:6px;">
+          <div class="axis-label" style="background:var(--text-dim);">S</div>
+          <input type="range" id="sldSpeed" min="0" max="8000" value="3000" step="100">
+          <div class="axis-val" id="valSpeed">3000</div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>G 碼程式</h2>
+        <textarea id="gcode" spellcheck="false">; 方形銑削路徑 (3軸)
+G0 X-30 Y-30 Z40 F500
+G0 Z5
+G1 Z-2 F100
+G1 X30 Y-30 F300
+G1 X30 Y30
+G1 X-30 Y30
+G1 X-30 Y-30
+G0 Z40</textarea>
+        <div class="preset-row">
+          <button class="btn" id="presetSquare">方形路徑</button>
+          <button class="btn" id="presetCircle">圓形路徑</button>
+          <button class="btn" id="preset5axis">5軸複合路徑</button>
+        </div>
+        <div class="speed-row">
+          <button class="btn" data-speed="0.4">慢速</button>
+          <button class="btn active" data-speed="1">正常</button>
+          <button class="btn" data-speed="2.5">快速</button>
+        </div>
+        <div class="action-row">
+          <button class="btn btn-run" id="btnRun">▶ 執行模擬</button>
+          <button class="btn btn-stop" id="btnStop">停止</button>
+          <button class="btn" id="btnReset">重置</button>
+        </div>
+      </div>
+
+    </div>
+
+    <div id="viewport-wrap">
+      <div id="canvas-container"></div>
+      <div class="vp-hint">拖曳旋轉視角．滾輪縮放</div>
+      <div class="vp-legend">
+        <span><i style="background:var(--axis-x)"></i>X</span>
+        <span><i style="background:var(--axis-y)"></i>Y</span>
+        <span><i style="background:var(--axis-z)"></i>Z</span>
+        <span><i style="background:var(--accent-teal)"></i>刀具路徑</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="statusbar">
+    <div class="dro-group">
+      <div class="dro-cell"><span class="lbl">X</span><span class="val" id="droX">0.0</span></div>
+      <div class="dro-cell"><span class="lbl">Y</span><span class="val" id="droY">0.0</span></div>
+      <div class="dro-cell"><span class="lbl">Z</span><span class="val" id="droZ">40.0</span></div>
+      <div class="dro-cell" id="dro-a-cell"><span class="lbl">A</span><span class="val" id="droA">0.0</span></div>
+      <div class="dro-cell" id="dro-c-cell"><span class="lbl">C</span><span class="val" id="droC">0.0</span></div>
+    </div>
+    <div class="status-divider"></div>
+    <div class="status-info">
+      <div class="line1" id="statusLine">待機中 — 手動點動模式</div>
+      <div class="line2">
+        <span>進給率 F: <b id="statusFeed" style="color:var(--text-main)">—</b> mm/min</span>
+        <span>主軸轉速 S: <b id="statusSpindle" style="color:var(--text-main)">0</b> rpm</span>
+      </div>
+    </div>
+    <span class="badge mode3" id="modeBadge">3-AXIS</span>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- SCENE SETUP ---------- */
+  const container = document.getElementById('canvas-container');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0c0e11);
+  scene.fog = new THREE.Fog(0x0c0e11, 40, 130);
+
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  container.appendChild(renderer.domElement);
+
+  function resize(){
+    const w = container.clientWidth, h = container.clientHeight;
+    renderer.setSize(w,h);
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+
+  // Lighting
+  scene.add(new THREE.AmbientLight(0x8899aa, 0.65));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.9);
+  dl.position.set(30, 50, 20);
+  scene.add(dl);
+  const dl2 = new THREE.DirectionalLight(0xff8855, 0.25);
+  dl2.position.set(-30, 20, -30);
+  scene.add(dl2);
+  const rim = new THREE.PointLight(0x3ddad7, 0.4, 100);
+  rim.position.set(0, 30, -40);
+  scene.add(rim);
+
+  /* ---------- CAMERA ORBIT (custom, no external controls lib) ---------- */
+  let camTheta = Math.PI*0.28, camPhi = 1.05, camRadius = 62;
+  const camTarget = new THREE.Vector3(0, 8, 0);
+  function updateCamera(){
+    camera.position.x = camTarget.x + camRadius*Math.sin(camPhi)*Math.sin(camTheta);
+    camera.position.z = camTarget.z + camRadius*Math.sin(camPhi)*Math.cos(camTheta);
+    camera.position.y = camTarget.y + camRadius*Math.cos(camPhi);
+    camera.lookAt(camTarget);
+  }
+  let dragging=false, lastPX=0, lastPY=0;
+  renderer.domElement.addEventListener('pointerdown', e=>{dragging=true; lastPX=e.clientX; lastPY=e.clientY; renderer.domElement.setPointerCapture(e.pointerId);});
+  renderer.domElement.addEventListener('pointerup', ()=>dragging=false);
+  renderer.domElement.addEventListener('pointerleave', ()=>dragging=false);
+  renderer.domElement.addEventListener('pointermove', e=>{
+    if(!dragging) return;
+    const dx = e.clientX-lastPX, dy = e.clientY-lastPY;
+    lastPX=e.clientX; lastPY=e.clientY;
+    camTheta -= dx*0.006;
+    camPhi -= dy*0.006;
+    camPhi = Math.max(0.25, Math.min(Math.PI/2-0.02, camPhi));
+    updateCamera();
+  });
+  renderer.domElement.addEventListener('wheel', e=>{
+    e.preventDefault();
+    camRadius *= (1 + e.deltaY*0.001);
+    camRadius = Math.max(20, Math.min(140, camRadius));
+    updateCamera();
+  }, {passive:false});
+
+  /* ---------- MACHINE BED ---------- */
+  const bedGroup = new THREE.Group();
+  scene.add(bedGroup);
+
+  const bedTop = new THREE.Mesh(
+    new THREE.BoxGeometry(90, 3, 70),
+    new THREE.MeshStandardMaterial({color:0x2a2f36, metalness:0.6, roughness:0.5})
+  );
+  bedTop.position.y = -1.5;
+  bedGroup.add(bedTop);
+
+  const grid = new THREE.GridHelper(90, 18, 0x556070, 0x333a43);
+  grid.position.y = 0.02;
+  bedGroup.add(grid);
+
+  // axis indicator lines from origin
+  function axisLine(dir, color, len){
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0.1,0), dir.clone().multiplyScalar(len).setY(0.1)]);
+    const mat = new THREE.LineBasicMaterial({color:color, linewidth:2});
+    return new THREE.Line(geo, mat);
+  }
+  bedGroup.add(axisLine(new THREE.Vector3(1,0,0), 0xff5a5a, 14));
+  bedGroup.add(axisLine(new THREE.Vector3(0,0,-1), 0x5aff8a, 14));
+
+  /* ---------- ROTARY TABLE (C axis) + WORKPIECE ---------- */
+  const rotaryGroup = new THREE.Group();
+  bedGroup.add(rotaryGroup);
+
+  const rotaryDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(13, 13, 1.6, 48),
+    new THREE.MeshStandardMaterial({color:0x3a4048, metalness:0.75, roughness:0.35})
+  );
+  rotaryDisc.position.y = 0.8;
+  rotaryGroup.add(rotaryDisc);
+
+  const workpiece = new THREE.Mesh(
+    new THREE.BoxGeometry(20, 8, 20),
+    new THREE.MeshStandardMaterial({color:0xb7bcc4, metalness:0.4, roughness:0.35})
+  );
+  workpiece.position.y = 1.6 + 4;
+  rotaryGroup.add(workpiece);
+
+  /* ---------- SPINDLE HEAD (X/Y/Z + A tilt) ---------- */
+  const headCarrier = new THREE.Group(); // handles X/Z position
+  scene.add(headCarrier);
+
+  const tiltPivot = new THREE.Group(); // A axis rotation pivot (tilts about local X)
+  headCarrier.add(tiltPivot);
+
+  const spindleHousing = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.6, 4.2, 12, 20),
+    new THREE.MeshStandardMaterial({color:0xff6a39, metalness:0.5, roughness:0.4})
+  );
+  spindleHousing.position.y = -6;
+  tiltPivot.add(spindleHousing);
+
+  const toolHolder = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.4, 1.8, 6, 16),
+    new THREE.MeshStandardMaterial({color:0x9aa0a8, metalness:0.8, roughness:0.25})
+  );
+  toolHolder.position.y = -12-3;
+  tiltPivot.add(toolHolder);
+
+  const toolBit = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, 9, 12),
+    new THREE.MeshStandardMaterial({color:0xe8e8ec, metalness:0.9, roughness:0.15})
+  );
+  toolBit.position.y = -12-6-4.5;
+  tiltPivot.add(toolBit);
+
+  const toolTipMarker = new THREE.Object3D();
+  toolTipMarker.position.y = -12-6-9;
+  tiltPivot.add(toolTipMarker);
+
+  /* ---------- TOOLPATH TRAIL ---------- */
+  const trailMaxPoints = 4000;
+  const trailPositions = new Float32Array(trailMaxPoints*3);
+  let trailCount = 0;
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions,3));
+  trailGeo.setDrawRange(0,0);
+  const trailMat = new THREE.LineBasicMaterial({color:0x3ddad7, transparent:true, opacity:0.85});
+  const trailLine = new THREE.Line(trailGeo, trailMat);
+  scene.add(trailLine);
+
+  function resetTrail(){
+    trailCount = 0;
+    trailGeo.setDrawRange(0,0);
+  }
+  function pushTrailPoint(v){
+    if(trailCount >= trailMaxPoints) return;
+    trailPositions[trailCount*3]=v.x;
+    trailPositions[trailCount*3+1]=v.y;
+    trailPositions[trailCount*3+2]=v.z;
+    trailCount++;
+    trailGeo.setDrawRange(0, trailCount);
+    trailGeo.attributes.position.needsUpdate = true;
+  }
+
+  /* ---------- COORDINATE MAPPING ---------- */
+  const SCALE = 0.42; // mm -> three.js units
+  const Z_OFFSET = 1.6+8+0; // table+stock top reference for Z=0 workpiece surface approx
+  function applyPose(x,y,z,a,c){
+    headCarrier.position.set(x*SCALE, z*SCALE + 6, -y*SCALE);
+    tiltPivot.rotation.x = THREE.MathUtils.degToRad(a);
+    rotaryGroup.rotation.y = THREE.MathUtils.degToRad(c);
+  }
+
+  /* ---------- STATE ---------- */
+  const state = {x:0,y:0,z:40,a:0,c:0,spindleOn:false,speed:3000,mode3:true,running:false,playSpeed:1};
+
+  const el = id=>document.getElementById(id);
+  const sldX=el('sldX'), sldY=el('sldY'), sldZ=el('sldZ'), sldA=el('sldA'), sldC=el('sldC'), sldSpeed=el('sldSpeed');
+  const valX=el('valX'), valY=el('valY'), valZ=el('valZ'), valA=el('valA'), valC=el('valC'), valSpeed=el('valSpeed');
+  const droX=el('droX'), droY=el('droY'), droZ=el('droZ'), droA=el('droA'), droC=el('droC');
+  const statusLine=el('statusLine'), statusFeed=el('statusFeed'), statusSpindle=el('statusSpindle');
+
+  function refreshUI(){
+    valX.textContent = state.x.toFixed(1)+' mm';
+    valY.textContent = state.y.toFixed(1)+' mm';
+    valZ.textContent = state.z.toFixed(1)+' mm';
+    valA.textContent = state.a.toFixed(1)+' °';
+    valC.textContent = state.c.toFixed(1)+' °';
+    droX.textContent = state.x.toFixed(1);
+    droY.textContent = state.y.toFixed(1);
+    droZ.textContent = state.z.toFixed(1);
+    droA.textContent = state.a.toFixed(1);
+    droC.textContent = state.c.toFixed(1);
+    statusSpindle.textContent = state.spindleOn ? state.speed : 0;
+    applyPose(state.x, state.y, state.z, state.mode3?0:state.a, state.mode3?0:state.c);
+  }
+
+  function jogFromSliders(){
+    if(state.running) return;
+    state.x = parseFloat(sldX.value);
+    state.y = parseFloat(sldY.value);
+    state.z = parseFloat(sldZ.value);
+    state.a = parseFloat(sldA.value);
+    state.c = parseFloat(sldC.value);
+    statusLine.textContent = '待機中 — 手動點動模式';
+    refreshUI();
+  }
+  [sldX,sldY,sldZ,sldA,sldC].forEach(s=>s.addEventListener('input', jogFromSliders));
+
+  sldSpeed.addEventListener('input', ()=>{
+    state.speed = parseInt(sldSpeed.value);
+    valSpeed.textContent = state.speed;
+    refreshUI();
+  });
+
+  const spindleToggle = el('spindleToggle');
+  const spindleDot = el('spindleDot');
+  spindleToggle.addEventListener('change', ()=>{
+    state.spindleOn = spindleToggle.checked;
+    spindleDot.classList.toggle('on', state.spindleOn);
+    refreshUI();
+  });
+
+  /* ---------- MODE SWITCH ---------- */
+  const btn3 = el('btn3axis'), btn5 = el('btn5axis');
+  function setMode(mode3){
+    state.mode3 = mode3;
+    document.body.classList.toggle('mode-5axis', !mode3);
+    btn3.classList.toggle('active', mode3);
+    btn5.classList.toggle('active', !mode3);
+    el('modeBadge').textContent = mode3 ? '3-AXIS' : '5-AXIS';
+    el('modeBadge').className = 'badge ' + (mode3?'mode3':'mode5');
+    if(mode3){ sldA.value=0; sldC.value=0; }
+    jogFromSliders();
+  }
+  btn3.addEventListener('click', ()=>setMode(true));
+  btn5.addEventListener('click', ()=>setMode(false));
+
+  /* ---------- G-CODE PARSER ---------- */
+  function parseGcode(text){
+    const lines = text.split('\n');
+    const moves = [];
+    let cur = {x:state.x, y:state.y, z:state.z, a:0, c:0, f:500};
+    lines.forEach((raw, idx)=>{
+      let line = raw.split(';')[0].trim();
+      if(!line) return;
+      const next = Object.assign({}, cur);
+      let hasMove = false;
+      const tokens = line.match(/[A-Za-z][-+]?[0-9]*\.?[0-9]+/g);
+      if(!tokens) return;
+      tokens.forEach(tok=>{
+        const letter = tok[0].toUpperCase();
+        const num = parseFloat(tok.slice(1));
+        if(['X','Y','Z','A','C','F'].includes(letter)){
+          next[letter.toLowerCase()] = num;
+          if(letter!=='F') hasMove = true;
+        }
+      });
+      if(hasMove){
+        moves.push({x:next.x,y:next.y,z:next.z,a:next.a,c:next.c,f:next.f, line: raw.trim(), lineNo: idx+1});
+        cur = next;
+      } else if(tokens.some(t=>t[0].toUpperCase()==='F')){
+        cur.f = next.f;
+      }
+    });
+    return moves;
+  }
+
+  /* ---------- SIMULATION RUNNER ---------- */
+  let animReq = null;
+  function stopSim(){
+    state.running = false;
+    if(animReq){ cancelAnimationFrame(animReq); animReq=null; }
+    el('btnRun').disabled = false;
+    statusLine.textContent = '模擬已停止';
+  }
+  el('btnStop').addEventListener('click', stopSim);
+
+  el('btnReset').addEventListener('click', ()=>{
+    stopSim();
+    resetTrail();
+    sldX.value=0; sldY.value=0; sldZ.value=40; sldA.value=0; sldC.value=0;
+    jogFromSliders();
+    statusLine.textContent = '已重置';
+    statusFeed.textContent = '—';
+  });
+
+  function runGcode(){
+    if(state.running) return;
+    const moves = parseGcode(el('gcode').value);
+    if(moves.length===0){ statusLine.textContent='未偵測到有效路徑'; return; }
+    state.running = true;
+    el('btnRun').disabled = true;
+    resetTrail();
+    let start = {x:state.x,y:state.y,z:state.z,a:state.mode3?0:state.a,c:state.mode3?0:state.c};
+    let idx = 0;
+    let segStartTime = performance.now();
+
+    function segDuration(from, to, feed){
+      const dist = Math.hypot(to.x-from.x, to.y-from.y, to.z-from.z, (to.a-from.a)*0.5, (to.c-from.c)*0.5);
+      const f = Math.max(feed,50) * state.playSpeed;
+      const t = (dist / f) * 60000 * 0.35; // scaled for viewing
+      return Math.max(180, Math.min(t, 3200));
+    }
+
+    function step(now){
+      if(!state.running) return;
+      if(idx >= moves.length){
+        state.running=false;
+        el('btnRun').disabled=false;
+        statusLine.textContent = '模擬完成';
+        refreshUI();
+        return;
+      }
+      const target = moves[idx];
+      const tgtA = state.mode3?0:target.a;
+      const tgtC = state.mode3?0:target.c;
+      const dur = segDuration(start, {x:target.x,y:target.y,z:target.z,a:tgtA,c:tgtC}, target.f);
+      const elapsed = now - segStartTime;
+      const t = Math.min(1, elapsed/dur);
+
+      state.x = start.x + (target.x-start.x)*t;
+      state.y = start.y + (target.y-start.y)*t;
+      state.z = start.z + (target.z-start.z)*t;
+      state.a = start.a + (tgtA-start.a)*t;
+      state.c = start.c + (tgtC-start.c)*t;
+      refreshUI();
+
+      statusLine.textContent = '執行中 (' + (idx+1) + '/' + moves.length + ')： ' + target.line;
+      statusFeed.textContent = target.f;
+
+      // push trail point at tool tip world position
+      const tip = new THREE.Vector3();
+      toolTipMarker.getWorldPosition(tip);
+      pushTrailPoint(tip);
+
+      if(t>=1){
+        idx++;
+        start = {x:target.x,y:target.y,z:target.z,a:tgtA,c:tgtC};
+        segStartTime = now;
+      }
+      animReq = requestAnimationFrame(step);
+    }
+    animReq = requestAnimationFrame(step);
+  }
+  el('btnRun').addEventListener('click', runGcode);
+
+  document.querySelectorAll('.speed-row button').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      document.querySelectorAll('.speed-row button').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      state.playSpeed = parseFloat(b.dataset.speed);
+    });
+  });
+
+  /* ---------- PRESETS ---------- */
+  el('presetSquare').addEventListener('click', ()=>{
+    setMode(true);
+    el('gcode').value =
+`; 方形銑削路徑 (3軸)
+G0 X-30 Y-30 Z40 F500
+G0 Z5
+G1 Z-2 F100
+G1 X30 Y-30 F300
+G1 X30 Y30
+G1 X-30 Y30
+G1 X-30 Y-30
+G0 Z40`;
+  });
+
+  el('presetCircle').addEventListener('click', ()=>{
+    setMode(true);
+    const r = 22, segs = 24;
+    let g = `; 圓形銑削路徑 (3軸)\nG0 X${r} Y0 Z40 F500\nG0 Z5\nG1 Z-2 F100\n`;
+    for(let i=1;i<=segs;i++){
+      const ang = (i/segs)*Math.PI*2;
+      g += `G1 X${(r*Math.cos(ang)).toFixed(1)} Y${(r*Math.sin(ang)).toFixed(1)} F300\n`;
+    }
+    g += `G0 Z40`;
+    el('gcode').value = g;
+  });
+
+  el('preset5axis').addEventListener('click', ()=>{
+    setMode(false);
+    el('gcode').value =
+`; 五軸複合加工路徑（A: 刀具傾角, C: 工作台旋轉）
+G0 X-24 Y0 Z40 A0 C0 F500
+G1 Z8 A0 C0 F200
+G1 X-24 Y0 Z6 A35 C0 F250
+G1 X-10 Y0 Z4 A55 C60
+G1 X0 Y0 Z2 A65 C120
+G1 X10 Y0 Z4 A55 C180
+G1 X24 Y0 Z6 A35 C240
+G1 X24 Y0 Z40 A0 C240
+G0 Z40`;
+  });
+
+  /* ---------- MAIN LOOP ---------- */
+  function tick(){
+    if(state.spindleOn){
+      toolHolder.rotation.y += 0.15 + state.speed*0.00006;
+      toolBit.rotation.y = toolHolder.rotation.y;
+    }
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+
+  /* ---------- INIT ---------- */
+  resize();
+  updateCamera();
+  refreshUI();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
